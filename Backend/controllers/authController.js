@@ -158,6 +158,15 @@ export const getUserById = async (req, res) => {
   try {
     const { id } = req.params;
 
+    const isAdmin = await prisma.admin_users.findUnique({
+      where: { id: req.user.id },
+    });
+
+    //check if the user id is same as the logged in user or if the logged in user is admin
+    if (req.user.id !== id && !isAdmin) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
     const user = await prisma.users.findUnique({
       where: { id },
       select: {

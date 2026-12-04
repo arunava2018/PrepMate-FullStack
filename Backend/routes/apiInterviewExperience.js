@@ -8,16 +8,18 @@ import {
   fetchUserInterviewExperiences,
   updateExperience,
   fetchExperienceById,
+  PUBLIC_INTERVIEW_CACHE_KEY,
 } from '../controllers/interviewexperienceController.js';
 import { cacheMiddleware } from '../middleware/cache.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
+import { requireAdmin } from '../middleware/adminMiddleware.js';
 
 const router = express.Router();
 
 // -------- Public interview experiences (cache for 30 min) --------
 router.get(
   '/public',
-  cacheMiddleware({ key: 'interview:public', ttl: 1800 }),
+  cacheMiddleware({ key: PUBLIC_INTERVIEW_CACHE_KEY, ttl: 1800 }),
   fetchPublicInterviewExperiences
 );
 
@@ -27,12 +29,11 @@ router.get(
 router.get(
   '/unpublished',
   authMiddleware,
-  cacheMiddleware({ key: 'interview:unpublished', ttl: 300 }),
   fetchUnpublishedInterviewExperiences
 );
 
 // -------- User-specific interview experiences (Published + In Review) --------
-router.get('/user/:userId', fetchUserInterviewExperiences);
+router.get('/user/:userId', authMiddleware, fetchUserInterviewExperiences);
 
 // -------- Single experience by ID --------
 // Public → any authenticated user can view
@@ -46,7 +47,7 @@ router.post('/add', authMiddleware, addInterviewExperience);
 router.put('/update/:id', authMiddleware, updateExperience);
 
 // -------- Approve (makes it public + invalidates) --------
-router.put('/approve/:id', authMiddleware, approveExperience);
+router.put('/approve/:id', authMiddleware, requireAdmin, approveExperience);
 
 // -------- Delete interview experience --------
 router.delete('/:id', authMiddleware, deleteExperience);

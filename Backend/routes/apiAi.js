@@ -1,14 +1,16 @@
 import express from 'express';
 import { runAdminAgent } from '../controllers/adminAgentController.js';
 import { addQuestionToDbTool } from '../utils/agentTools.js';
+import { authMiddleware } from '../middleware/authMiddleware.js';
+import { requireAdmin } from '../middleware/adminMiddleware.js';
 
 const router = express.Router();
 
 // 🤖 Run Admin AI Agent (with Web Search & Function Calling)
-router.post('/agent/run', runAdminAgent);
+router.post('/agent/run', authMiddleware, requireAdmin, runAdminAgent);
 
 // 💾 Bulk save approved questions to DB
-router.post('/agent/approve-and-save', async (req, res) => {
+router.post('/agent/approve-and-save', authMiddleware, requireAdmin, async (req, res) => {
   try {
     const { subject_id, subtopic_id, questions } = req.body;
 

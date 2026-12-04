@@ -14,6 +14,11 @@ export const getProgress = async (req, res) => {
         .json({ error: 'userId and subjectId are required' });
     }
 
+    //Check whether the user id in the params matches the authenticated user id to prevent unauthorized access
+    if (req.user.id !== userId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
     // Fetch completed questions
     const completed = await prisma.user_question_progress.findMany({
       where: { user_id: userId, subject_id: subjectId, is_read: true },
@@ -49,6 +54,18 @@ export const markQuestionAsRead = async (req, res) => {
         .status(400)
         .json({ error: 'userId, subjectId, and questionId are required' });
     }
+    //Check whether the user id in the body matches the authenticated user id to prevent unauthorized access
+    if (req.user.id !== userId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    //Check whether the question exists in the questions table for the given subject
+    const questionExists = await prisma.questions.findUnique({
+      where: { id: questionId },
+    });
+    if (!questionExists || questionExists.subject_id !== subjectId) {
+      return res.status(404).json({ error: 'Question not found for this subject' });
+    }
 
     const result = await prisma.user_question_progress.upsert({
       where: {
@@ -81,6 +98,17 @@ export const unmarkQuestion = async (req, res) => {
       return res
         .status(400)
         .json({ error: 'userId, subjectId, and questionId are required' });
+    }
+    //Check whether the user id in the body matches the authenticated user id to prevent unauthorized access
+    if (req.user.id !== userId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    //Check whether the question exists in the questions table for the given subject
+    const questionExists = await prisma.questions.findUnique({
+      where: { id: questionId },
+    });
+    if (!questionExists || questionExists.subject_id !== subjectId) {
+      return res.status(404).json({ error: 'Question not found for this subject' });
     }
 
     const result = await prisma.user_question_progress.updateMany({

@@ -140,20 +140,13 @@ export async function approveExperience(id, updatedData) {
     const token = localStorage.getItem('token');
     if (!token) throw new Error('Not authenticated');
 
-    const payload = {
-      ...updatedData,
-      content: updatedData.content || updatedData.experience || '',
-      is_public: true, // ✅ approval means publish
-    };
-    delete payload.experience;
-
     const res = await fetch(`${BASE_URL}/approve/${id}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(updatedData),
     });
 
     const data = await res.json();
@@ -184,9 +177,12 @@ export async function fetchPublicInterviewExperiences() {
 // -------- Fetch interview experiences of a specific user (no auth required) --------
 export async function fetchUserInterviewExperiences(userId) {
   try {
+    const token = localStorage.getItem('token');
+    if (!token) throw new Error('Not authenticated');
+
     const res = await fetch(`${BASE_URL}/user/${userId}`, {
       method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}` },
     });
 
     const data = await res.json();
