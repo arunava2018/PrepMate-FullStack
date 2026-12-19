@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: backend-ci-${{ github.event_name }}-${{ github.ref }}
+  queue: max
+
 jobs:
   backend-checks:
     name: Backend checks
@@ -40,3 +44,59 @@ jobs:
         env:
           # Prisma validates the URL syntax without connecting to a database.
           DATABASE_URL: postgresql://ci:ci@localhost:5432/prepmate_ci
+
+  deploy-backend:
+    name: Deploy backend to Vercel
+    needs: backend-checks
+    if: github.event_name == 'push' && github.ref_type == 'branch' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install Vercel CLI
+        run: npm install --global vercel@69.5.1
+      - name: Build and deploy the checked commit on Vercel
+        id: deploy
+        env:
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_BACKEND_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        # Run from the repository root. Vercel's linked project selects Backend/.
+        run: |
+          if [[ -z "$VERCEL_ORG_ID" || -z "$VERCEL_PROJECT_ID" || -z "$VERCEL_TOKEN" ]]; then
+            echo '::error::Set VERCEL_ORG_ID, VERCEL_BACKEND_PROJECT_ID, and the VERCEL_TOKEN secret.'
+            exit 1
+          fi
+
+          target=preview
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            target=production
+          fi
+
+          result=$(vercel deploy --yes --json --environment "$target" --token "$VERCEL_TOKEN" \
+            --meta githubDeployment=1 --meta "githubCommitRef=$GITHUB_REF_NAME" \
+            --meta "githubCommitSha=$GITHUB_SHA")
+          url=$(jq -er '.deployment.url // .url' <<< "$result")
+          if [[ "$url" != https://* ]]; then
+            url="https://$url"
+          fi
+
+          if [[ ! "$url" =~ ^https://[a-zA-Z0-9-]+\.vercel\.app/?$ ]]; then
+            echo '::error::Vercel did not return a valid deployment URL.'
+            exit 1
+          fi
+
+          printf 'url=%s\n' "$url" >> "$GITHUB_OUTPUT"
+          printf 'Deployed `%s` to %s at %s\n' "$GITHUB_SHA" "$target" "$url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke check the new deployment
+        working-directory: Backend
+        env:
+          BACKEND_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: npm run check:uptime -- "$BACKEND_URL"

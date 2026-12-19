@@ -529,23 +529,33 @@ and in-memory data, and Playwright closes it when the worker finishes. There is
 no browser download, database, or deployed URL required. For local schema
 validation, Prisma can read `DATABASE_URL` from `Backend/.env`.
 
-**Backend smoke check** runs after Vercel reports a successful deployment. To
-enable the automatic check:
+**Backend deployment** runs after the checks pass on a qualifying branch push.
+A merge into `main` produces a push event and deploys to production. Pushes to
+other branches deploy to Preview. Pull-request events and manual runs of Backend
+CI run the checks only. The deploy job checks out the tested commit and sends
+it to Vercel for building. Then it runs the smoke check against the new
+deployment's unique URL.
 
-1. Copy the **Project ID** from the backend project's settings in Vercel.
-2. In GitHub, open **Settings → Secrets and variables → Actions → Variables**
-   and set `VERCEL_BACKEND_PROJECT_ID` to that ID. This selects backend
-   deployments when the frontend and backend share a repository.
+Set up these credentials before pushing the workflow and backend Vercel
+configuration.
+
+1. Confirm that the existing backend Vercel project's **Root Directory** is
+   `Backend`. In its settings, copy the **Project ID** and the **Team ID** of
+   the Vercel scope that owns it.
+2. In GitHub, open **Settings → Secrets and variables → Actions**. Under
+   **Variables**, set `VERCEL_BACKEND_PROJECT_ID` to the backend Project ID and
+   `VERCEL_ORG_ID` to the Vercel Team ID. Under **Secrets**, set `VERCEL_TOKEN`
+   to a Vercel access token with permission to deploy that project.
 3. If the generated deployment URLs use Vercel Deployment Protection, create
    a **Protection Bypass for Automation** secret for the backend Vercel project
-   and save it as a GitHub Actions secret named `VERCEL_AUTOMATION_BYPASS_SECRET`.
-4. Put the workflow on GitHub's default branch so Vercel's deployment event
-   can trigger it. For a manual run, select **Backend smoke check** in the
-   Actions tab and enter a public HTTPS backend URL.
+   and save it as `VERCEL_AUTOMATION_BYPASS_SECRET` in GitHub Actions secrets.
+4. Push the workflow and `Backend/vercel.json` to the branches you deploy
+   from. The backend configuration disables Vercel's automatic Git deployments
+   on branches that contain it. GitHub Actions now starts the backend deployment
+   after CI. Vercel still provides the build environment and hosting.
 
-Vercel's Git integration can start deployments independently of GitHub Actions.
-The CI result appears on the commit or pull request. The smoke check uses the
-URL of the deployment Vercel reported, so it checks that version of the backend.
+To smoke-test an existing public HTTPS backend URL, run **Backend smoke check**
+from the Actions tab and enter the URL.
 
 ### Backend uptime and request logs
 
