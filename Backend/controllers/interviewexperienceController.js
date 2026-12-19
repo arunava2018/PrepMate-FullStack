@@ -1,57 +1,89 @@
 import { PrismaClient } from '@prisma/client';
+import { isAdminUser } from '../middleware/adminMiddleware.js';
 import { cacheClient } from '../utils/cacheClient.js';
 
 const prisma = new PrismaClient();
+export const PUBLIC_INTERVIEW_CACHE_KEY = 'interview:public:v2';
 
 /**
  * Helper: Invalidate interview experience caches
  */
 const invalidateInterviewExperienceCache = async () => {
   try {
-    await cacheClient.del('interview:public');
-    await cacheClient.del('interview:unpublished');
+    await cacheClient.del(PUBLIC_INTERVIEW_CACHE_KEY);
     console.log('Interview experience caches invalidated');
   } catch (e) {
     console.error('Cache invalidation error:', e?.message || e);
   }
 };
 
+function editableExperienceFields({
+  company_name,
+  role,
+  linkedin_url,
+  github_url,
+  content,
+  offer_type,
+  opportunity_type,
+  is_anonymous,
+}) {
+  return {
+    company_name,
+    role,
+    linkedin_url,
+    github_url,
+    content,
+    offer_type,
+    opportunity_type,
+    is_anonymous,
+  };
+}
+
+async function canManageExperiences(userId, ownerId) {
+  return userId === ownerId || (await isAdminUser(userId));
+}
+
+function toPublicExperience(experience) {
+  const response = {
+    id: experience.id,
+    company_name: experience.company_name,
+    content: experience.content,
+    is_public: experience.is_public,
+    is_anonymous: experience.is_anonymous,
+    created_at: experience.created_at,
+    role: experience.role,
+    opportunity_type: experience.opportunity_type,
+    offer_type: experience.offer_type,
+    users: {
+      full_name: experience.is_anonymous
+        ? 'Anonymous'
+        : experience.users.full_name,
+    },
+  };
+
+  if (!experience.is_anonymous) {
+    response.linkedin_url = experience.linkedin_url;
+    response.github_url = experience.github_url;
+  }
+
+  return response;
+}
+
 /**
  * ➕ Add Interview Experience
  */
 export const addInterviewExperience = async (req, res) => {
   try {
-    const {
-      company_name,
-      role,
-      linkedin_url,
-      github_url,
-      content,
-      offer_type,
-      opportunity_type,
-      is_public = false,
-      is_anonymous = false,
-    } = req.body;
-
     const experience = await prisma.interview_experiences.create({
       data: {
+        ...editableExperienceFields(req.body),
         user_id: req.user.id,
-        company_name,
-        role,
-        linkedin_url,
-        github_url,
-        content,
-        offer_type,
-        opportunity_type,
-        is_public,
-        is_anonymous,
+        is_public: false,
       },
       include: {
         users: { select: { full_name: true } },
       },
     });
-
-    await invalidateInterviewExperienceCache();
 
     // Mask if anonymous
     if (experience.is_anonymous) {
@@ -83,21 +115,18 @@ export const fetchExperienceById = async (req, res) => {
       return res.status(404).json({ error: 'Experience not found' });
     }
 
-    // Auth checks for public/private
+    if (
+      !experience.is_public &&
+      !(await canManageExperiences(req.user.id, experience.user_id))
+    ) {
+      return res
+        .status(403)
+        .json({ error: 'Unauthorized to view this experience' });
+    }
+
+    res.set('Cache-Control', 'private, no-store');
     if (experience.is_public) {
-      if (!req.user) {
-        return res.status(401).json({ error: 'Authentication required' });
-      }
-    } else {
-      if (
-        !req.user ||
-        (String(experience.user_id) !== String(req.user.id) &&
-          !req.user.isAdmin)
-      ) {
-        return res
-          .status(403)
-          .json({ error: 'Unauthorized to view this experience' });
-      }
+      return res.json(toPublicExperience(experience));
     }
 
     // Mask name if anonymous
@@ -117,7 +146,9 @@ export const fetchExperienceById = async (req, res) => {
  */
 export const fetchUnpublishedInterviewExperiences = async (req, res) => {
   try {
-    const { id, isAdmin } = req.user;
+    const { id } = req.user;
+    if (!id) return res.status(401).json({ error: 'Authentication required' });
+    const isAdmin = await isAdminUser(id);
 
     const whereClause = {
       is_public: false,
@@ -137,7 +168,7 @@ export const fetchUnpublishedInterviewExperiences = async (req, res) => {
       if (exp.is_anonymous) exp.users.full_name = 'Anonymous';
     });
 
-    res.json(experiences);
+    res.set('Cache-Control', 'private, no-store').json(experiences);
   } catch (err) {
     console.error('Error fetching unpublished experiences:', err);
     res.status(500).json({ error: 'Failed to fetch unpublished experiences' });
@@ -150,7 +181,7 @@ export const fetchUnpublishedInterviewExperiences = async (req, res) => {
 export const deleteExperience = async (req, res) => {
   try {
     const { id } = req.params;
-    const { id: userId, isAdmin } = req.user;
+    const { id: userId } = req.user;
 
     const exp = await prisma.interview_experiences.findUnique({
       where: { id },
@@ -159,7 +190,7 @@ export const deleteExperience = async (req, res) => {
       return res.status(404).json({ error: 'Experience not found' });
     }
 
-    if (String(exp.user_id) !== String(userId) && !isAdmin) {
+    if (!(await canManageExperiences(userId, exp.user_id))) {
       return res
         .status(403)
         .json({ error: 'Unauthorized to delete this experience' });
@@ -185,8 +216,7 @@ export const deleteExperience = async (req, res) => {
 export const updateExperience = async (req, res) => {
   try {
     const { id } = req.params;
-    const { id: userId, isAdmin } = req.user;
-    const updatedData = req.body;
+    const { id: userId } = req.user;
 
     const exp = await prisma.interview_experiences.findUnique({
       where: { id },
@@ -195,7 +225,7 @@ export const updateExperience = async (req, res) => {
       return res.status(404).json({ error: 'Experience not found' });
     }
 
-    if (String(exp.user_id) !== String(userId) && !isAdmin) {
+    if (!(await canManageExperiences(userId, exp.user_id))) {
       return res
         .status(403)
         .json({ error: 'Unauthorized to update this experience' });
@@ -208,12 +238,11 @@ export const updateExperience = async (req, res) => {
     }
 
     const updated = await prisma.interview_experiences.update({
-      where: { id },
-      data: updatedData,
+      // If approval wins the race, the draft edit must no longer apply.
+      where: { id, is_public: exp.is_public },
+      data: editableExperienceFields(req.body),
       include: { users: { select: { full_name: true } } },
     });
-
-    await invalidateInterviewExperienceCache();
 
     // Mask if anonymous
     if (updated.is_anonymous) {
@@ -222,6 +251,9 @@ export const updateExperience = async (req, res) => {
 
     res.json(updated);
   } catch (err) {
+    if (err.code === 'P2025') {
+      return res.status(409).json({ error: 'Experience changed before the update' });
+    }
     console.error('Error updating experience:', err);
     res.status(500).json({ error: 'Failed to update interview experience' });
   }
@@ -233,14 +265,13 @@ export const updateExperience = async (req, res) => {
 export const approveExperience = async (req, res) => {
   try {
     const { id } = req.params;
-    const updatedData = req.body;
+    const updatedData = req.body ?? {};
 
     const payload = {
-      ...updatedData,
-      content: updatedData.content || updatedData.experience || '',
+      ...editableExperienceFields(updatedData),
+      content: updatedData.content ?? updatedData.experience ?? undefined,
       is_public: true,
     };
-    delete payload.experience;
 
     const updated = await prisma.interview_experiences.update({
       where: { id },
@@ -275,11 +306,7 @@ export const fetchPublicInterviewExperiences = async (req, res) => {
       include: { users: { select: { full_name: true } } },
     });
 
-    experiences.forEach((exp) => {
-      if (exp.is_anonymous) exp.users.full_name = 'Anonymous';
-    });
-
-    res.json(experiences);
+    res.json(experiences.map(toPublicExperience));
   } catch (err) {
     console.error('Error fetching public experiences:', err);
     res
@@ -289,11 +316,14 @@ export const fetchPublicInterviewExperiences = async (req, res) => {
 };
 
 /**
- * 👤 Fetch interview experiences for a specific user
+ *Fetch interview experiences for a specific user
  */
 export const fetchUserInterviewExperiences = async (req, res) => {
   try {
     const { userId } = req.params;
+    if (!(await canManageExperiences(req.user.id, userId))) {
+      return res.status(403).json({ error: 'Unauthorized to view these experiences' });
+    }
 
     const experiences = await prisma.interview_experiences.findMany({
       where: { user_id: userId },
@@ -307,7 +337,7 @@ export const fetchUserInterviewExperiences = async (req, res) => {
       if (exp.is_anonymous) exp.users.full_name = 'Anonymous';
     });
 
-    res.json(experiences);
+    res.set('Cache-Control', 'private, no-store').json(experiences);
   } catch (err) {
     console.error('Error fetching user experiences:', err);
     res.status(500).json({ error: 'Failed to fetch user experiences' });

@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { logRequest } from './middleware/requestLogging.js';
 import apiAuth from './routes/apiAuth.js';
 import apiAdmin from './routes/apiAdmin.js';
 import apiSubject from './routes/apiSubjects.js';
@@ -13,15 +14,18 @@ import apiAi from './routes/apiAi.js';
 dotenv.config();
 const app = express();
 
+app.use(logRequest);
 app.use(
   cors({
     origin: process.env.FRONTEND_URL,
     credentials: true,
+    exposedHeaders: ['X-Request-Id'],
   })
 );
 app.use(express.json());
 
 app.get('/', (req, res) => {
+  res.set('Cache-Control', 'no-store');
   res.send('🚀 PrepMate backend is running...');
 });
 

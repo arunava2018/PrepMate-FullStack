@@ -1,0 +1,37 @@
+name: Backend smoke check
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend_url:
+        description: Public HTTPS URL of the deployed backend
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Check deployed backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Check GET / returns HTTP 200
+        env:
+          BACKEND_URL: ${{ inputs.backend_url }}
+        run: |
+          if [[ "$BACKEND_URL" != https://* ]]; then
+            echo 'Expected an HTTPS backend deployment URL.' >&2
+            exit 1
+          fi
+          npm run check:uptime -- "$BACKEND_URL"
