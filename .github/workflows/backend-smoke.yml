@@ -1,0 +1,46 @@
+name: Backend smoke check
+
+on:
+  repository_dispatch:
+    types: ['vercel.deployment.success']
+  workflow_dispatch:
+    inputs:
+      backend_url:
+        description: Public HTTPS URL of the deployed backend
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Check deployed backend
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.sender.login == 'vercel[bot]' &&
+      vars.VERCEL_BACKEND_PROJECT_ID != '' &&
+      github.event.client_payload.project.id == vars.VERCEL_BACKEND_PROJECT_ID)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      # Use the smoke script from the workflow's ref, even for deploy previews.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Check GET / returns HTTP 200
+        env:
+          BACKEND_URL: ${{ inputs.backend_url || github.event.client_payload.url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ github.event_name == 'repository_dispatch' && secrets.VERCEL_AUTOMATION_BYPASS_SECRET || '' }}
+        run: |
+          if [[ "$BACKEND_URL" != https://* ]]; then
+            echo 'Expected an HTTPS backend deployment URL.' >&2
+            exit 1
+          fi
+          npm run check:uptime -- "$BACKEND_URL"

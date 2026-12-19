@@ -504,6 +504,65 @@ The application will be accessible at `http://localhost:5173`.
    - `OPENAI_API_KEY`
 3. Execute `npx prisma generate` in build scripts to ensure the Prisma Client is generated for the deployment runtime.
 
+### Backend CI and deployment smoke check
+
+**Backend CI** runs on pushes and pull requests that change `Backend/` or a
+backend workflow. For a push, the workflow file must be present on the pushed
+branch. GitHub checks out the revision on an Ubuntu runner and sets up Node.js
+22. `npm ci` installs from the backend lockfile and generates Prisma Client.
+`npm test` runs the Playwright API suite. If it passes, CI validates the Prisma
+schema with a placeholder database URL without connecting to PostgreSQL or
+running migrations.
+
+Run these commands from `Backend/` with Node.js 22.
+
+```console
+npm ci
+npm test
+npm run check:prisma
+```
+
+Each Playwright worker starts a temporary Express server on `127.0.0.1` with
+the actual auth, interview, and progress routes. Playwright sends HTTP requests
+to its assigned port and checks the responses. The server uses test credentials
+and in-memory data, and Playwright closes it when the worker finishes. There is
+no browser download, database, or deployed URL required. For local schema
+validation, Prisma can read `DATABASE_URL` from `Backend/.env`.
+
+**Backend smoke check** runs after Vercel reports a successful deployment. To
+enable the automatic check:
+
+1. Copy the **Project ID** from the backend project's settings in Vercel.
+2. In GitHub, open **Settings → Secrets and variables → Actions → Variables**
+   and set `VERCEL_BACKEND_PROJECT_ID` to that ID. This selects backend
+   deployments when the frontend and backend share a repository.
+3. If the generated deployment URLs use Vercel Deployment Protection, create
+   a **Protection Bypass for Automation** secret for the backend Vercel project
+   and save it as a GitHub Actions secret named `VERCEL_AUTOMATION_BYPASS_SECRET`.
+4. Put the workflow on GitHub's default branch so Vercel's deployment event
+   can trigger it. For a manual run, select **Backend smoke check** in the
+   Actions tab and enter a public HTTPS backend URL.
+
+Vercel's Git integration can start deployments independently of GitHub Actions.
+The CI result appears on the commit or pull request. The smoke check uses the
+URL of the deployment Vercel reported, so it checks that version of the backend.
+
+### Backend uptime and request logs
+
+Run `npm run check:uptime` from `Backend` while the local server is running.
+For a deployed backend, run `npm run check:uptime -- https://your-backend.example`.
+The command calls `GET /` and exits successfully when it receives HTTP 200. It
+exits with an error for other responses, connection failures, or a five-second
+timeout. For continuous alerts, configure an uptime service to send `GET /` to
+the deployed backend and expect HTTP 200.
+
+Each request logs its HTTP method, route template, status, duration in
+milliseconds, and request ID. In an interactive development terminal, `INFO`
+appears in green, `WARN` in yellow, and `ERROR` in red. Production and redirected
+output use JSON. The response includes the same ID in the `X-Request-Id` header.
+For example, calling `GET /auth/user/example` without credentials logs a `401`
+against `/auth/user/:id`.
+
 ---
 
 ## License

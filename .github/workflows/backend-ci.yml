@@ -1,0 +1,42 @@
+name: Backend CI
+
+on:
+  push:
+    paths:
+      - 'Backend/**'
+      - '.github/workflows/backend-*.yml'
+  pull_request:
+    paths:
+      - 'Backend/**'
+      - '.github/workflows/backend-*.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-checks:
+    name: Backend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Backend/package-lock.json
+      - name: Install dependencies and generate Prisma Client
+        run: npm ci
+      - name: Run Playwright API tests
+        run: npm test
+      - name: Validate Prisma schema
+        run: npm run check:prisma
+        env:
+          # Prisma validates the URL syntax without connecting to a database.
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/prepmate_ci

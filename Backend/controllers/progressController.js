@@ -67,7 +67,7 @@ export const markQuestionAsRead = async (req, res) => {
       return res.status(404).json({ error: 'Question not found for this subject' });
     }
 
-    const result = await prisma.user_question_progress.upsert({
+    await prisma.user_question_progress.upsert({
       where: {
         user_id_question_id: { user_id: userId, question_id: questionId }, // ✅ uses composite unique
       },
@@ -80,7 +80,7 @@ export const markQuestionAsRead = async (req, res) => {
       },
     });
 
-    res.json(result);
+    res.json({ success: true });
   } catch (err) {
     console.error('Error marking question as read:', err);
     res.status(500).json({ error: 'Failed to mark question as read' });
